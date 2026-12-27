@@ -11,6 +11,9 @@ import {
   decryptMnemonic,
 } from './crypto.js';
 
+// stellar-base expects a global Buffer in the browser; esbuild gives us the module.
+if (typeof globalThis.Buffer === 'undefined') globalThis.Buffer = Buffer;
+
 const app = document.getElementById('app');
 const FEE = 0.00001;
 
