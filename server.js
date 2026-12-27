@@ -145,7 +145,16 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   next();
 });
-app.use(express.static(path.join(__dirname, 'public'), { index: false, maxAge: '10m' }));
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    index: false,
+    etag: true,
+    // the app shell and its bundle must never be served stale after a deploy
+    setHeaders: (res, filePath) => {
+      if (/\.(html|js)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+    },
+  })
+);
 
 app.get('/health', async (req, res) => {
   try {
