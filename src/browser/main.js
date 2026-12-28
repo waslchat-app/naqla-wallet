@@ -31,6 +31,10 @@ const state = {
   unlockPassword: '',
   restoreReason: '',
   scanner: null,
+  seedBackedUp: false,
+  savedAck: false,
+  recoveryWords: null,
+  recoveryError: '',
 };
 
 // ---------- small helpers ----------
@@ -217,9 +221,11 @@ const views = {
         </div>
       </div>
       <div class="card">
-        <label class="checkline"><input type="checkbox" id="savedCheck"><span>كتبت الكلمات في مكان آمن، وفاهم إن ضياعها = ضياع المحفظة.</span></label>
+        <p class="muted">لازم تطلّع الكلمات من المتصفح مرة واحدة على الأقل — انسخها أو نزّل ملف. من غير كده مفيش طريقة ترجّع المحفظة لو بيانات المتصفح اتمسحت.</p>
+        <label class="checkline" style="margin-top:12px"><input type="checkbox" id="savedCheck" ${state.savedAck ? 'checked' : ''}><span>كتبت الكلمات في مكان آمن، وفاهم إن ضياعها = ضياع المحفظة، وإن أي حد معاه الكلمات دي يملك المحفظة.</span></label>
+        <p class="muted small" style="margin-top:10px">${state.seedBackedUp ? '✓ الكلمات طلعت من المتصفح' : 'لسه: انسخ أو نزّل الكلمات الأول'}</p>
         <div class="stack" style="margin-top:14px">
-          <button class="btn btn-primary btn-wide" data-act="seed-confirm" id="seedConfirm" disabled>تأكيد وإنشاء الحساب</button>
+          <button class="btn btn-primary btn-wide" data-act="seed-confirm" id="seedConfirm" ${state.savedAck && state.seedBackedUp ? '' : 'disabled'}>تأكيد وإنشاء الحساب</button>
         </div>
         ${state.error ? `<p class="err">${esc(state.error)}</p>` : ''}
       </div>`,
@@ -227,7 +233,8 @@ const views = {
         const chk = document.getElementById('savedCheck');
         const btn = document.getElementById('seedConfirm');
         chk.addEventListener('change', () => {
-          btn.disabled = !chk.checked;
+          state.savedAck = chk.checked;
+          btn.disabled = !(state.savedAck && state.seedBackedUp);
         });
       },
     };
@@ -240,7 +247,7 @@ const views = {
         : state.restoreReason === 'badpass'
         ? 'مش عارفين نفكّ تشفير المفاتيح بكلمة السر دي.'
         : state.restoreReason === 'newdevice'
-        ? 'المفاتيح مش موجودة على الجهاز ده. اكتب كلمات الاستعادة مرة واحدة وهنشفّرها هنا.'
+        ? 'مفيش مفاتيح محفوظة على الجهاز ده، ومش بنعمل محفظة جديدة من نفسها — اكتب كلمات الاستعادة بتاعة حسابك وهنرجّع نفس العنوان.'
         : '';
     return {
       html: `
@@ -302,6 +309,7 @@ const views = {
         ${txs.length ? txs.map((t) => txRow(t)).join('') : '<p class="muted center" style="padding:14px 0">مفيش عمليات لسه.</p>'}
         ${w && w.explorer ? `<p class="center" style="margin-top:10px"><a href="${w.explorer}" target="_blank" rel="noopener" class="small">شوف المحفظة على المستكشف ↗</a></p>` : ''}
       </div>
+      <p class="center" style="margin-top:4px"><button class="link-btn" data-act="recovery-open">🔑 نسخة احتياطية للكلمات</button></p>
       <p class="foot">كل الأرصدة والعمليات مقروءة من شبكة Stellar Testnet مباشرة.<br>العملات تجريبية وقيمتها صفر.</p>`,
     };
   },
@@ -408,6 +416,39 @@ const views = {
     };
   },
 
+  recovery() {
+    const words = state.recoveryWords;
+    return {
+      html: `
+      <div class="topbar"><h2>نسخة احتياطية للكلمات</h2><button class="btn btn-sm" data-act="back">رجوع</button></div>
+      ${
+        words
+          ? `<div class="notice danger">أي حد معاه الكلمات دي يملك المحفظة بالكامل. متبعتهاش لحد، ومتحفظهاش في مكان مش أمين.</div>
+             <div class="card">
+               <div class="words">${words
+                 .split(' ')
+                 .map((w, i) => `<div class="word"><b>${i + 1}</b>${esc(w)}</div>`)
+                 .join('')}</div>
+               <div class="row" style="gap:8px">
+                 <button class="btn btn-sm btn-ghost" data-act="recovery-copy" style="flex:1">نسخ الكلمات</button>
+                 <button class="btn btn-sm btn-ghost" data-act="recovery-download" style="flex:1">تنزيل ملف</button>
+               </div>
+             </div>
+             <p class="muted center small">دي نفس الكلمات اللي ظهرت وقت إنشاء المحفظة. العنوان: <span dir="ltr">${esc(shortAddr(state.user.publicKey))}</span></p>`
+          : `<div class="card">
+               <p class="muted">هنسألك كلمة السر الأول، وبعدها هتظهر كلمات الاستعادة الـ١٢ بتاعة المحفظة دي. الكلمات بتتفك من النسخة المشفّرة على الجهاز — السيرفر معاه العنوان بس.</p>
+               <label class="label">كلمة السر</label>
+               <input class="input" id="recoveryPassword" type="password" autocomplete="current-password" placeholder="••••••••">
+               <div class="stack" style="margin-top:16px">
+                 <button class="btn btn-primary btn-wide" data-act="recovery-unlock">عرض الكلمات</button>
+               </div>
+               ${state.recoveryError ? `<p class="err">${esc(state.recoveryError)}</p>` : ''}
+               <p class="muted small" style="margin-top:12px">لو الكلمات مش موجودة على الجهاز (مسحت بيانات المتصفح مثلًا)، استخدم «عندي كلمات الاستعادة» من شاشة الدخول.</p>
+             </div>`
+      }`,
+    };
+  },
+
   settings() {
     return {
       html: `
@@ -422,8 +463,8 @@ const views = {
         <h3>المفاتيح</h3>
         <p class="muted" style="margin-top:6px">مفتاحك الخاص متولّد على جهازك ومحفوظ مشفّر بكلمة السر. السيرفر معاه العنوان العام بس.</p>
         <div class="stack" style="margin-top:12px">
-          <button class="btn btn-ghost btn-wide" data-act="reveal-seed">عرض كلمات الاستعادة</button>
-          <button class="btn btn-ghost btn-wide" data-act="download-seed">تنزيل نسخة من الكلمات</button>
+          <button class="btn btn-ghost btn-wide" data-act="recovery-open">عرض كلمات الاستعادة</button>
+          <button class="btn btn-ghost btn-wide" data-act="recovery-open">تنزيل نسخة من الكلمات</button>
         </div>
       </div>
       <div class="card">
@@ -520,6 +561,8 @@ async function startSignup() {
   render();
   try {
     const mnemonic = await generateMnemonic(128);
+    state.seedBackedUp = false;
+    state.savedAck = false;
     setView('seed', { busy: false, pending: { mnemonic, email, password, displayName } });
   } catch (err) {
     setView('auth', { tab: 'signup', busy: false, error: 'مش قادر أولّد المفاتيح على المتصفح ده.' });
@@ -711,7 +754,7 @@ function seedFile() {
 العنوان العام: ${state.user ? state.user.publicKey : ''}
 
 كلمات الاستعادة (١٢ كلمة، بالترتيب):
-${(p ? p.mnemonic : state._mnemonic || '').split(' ').join(' ')}
+${(p ? p.mnemonic : state.recoveryWords || state._mnemonic || '').split(' ').join(' ')}
 
 احتفظ بالورقة دي في مكان آمن. أي حد معاه الكلمات دي يقدر يتحكم في المحفظة.
 العملات على الشبكة دي تجريبية وقيمتها صفر.
@@ -738,12 +781,45 @@ document.addEventListener('click', async (ev) => {
         break;
       case 'seed-copy': {
         await copyText(state.pending.mnemonic, 'الكلمات اتنسخت ✓');
+        state.seedBackedUp = true;
+        render();
         break;
       }
       case 'seed-download': {
         downloadText('naqla-recovery.txt', seedFile());
+        state.seedBackedUp = true;
+        render();
+        toast('الملف اتنزّل — احفظه في مكان آمن', 'ok');
         break;
       }
+      case 'recovery-open':
+        setView('recovery', { recoveryWords: null, recoveryError: '' });
+        break;
+      case 'recovery-unlock': {
+        const password = document.getElementById('recoveryPassword').value;
+        const vault = loadVault(state.user.email);
+        if (!vault) {
+          return setView('recovery', { recoveryError: 'مفيش نسخة محفوظة على الجهاز ده — استخدم «عندي كلمات الاستعادة».' });
+        }
+        try {
+          const mnemonic = await decryptMnemonic(vault, password);
+          const kp = await keypairFromMnemonic(mnemonic);
+          if (kp.publicKey() !== state.user.publicKey) {
+            return setView('recovery', { recoveryError: 'الكلمات دي مش بتطلّع عنوان المحفظة ده.' });
+          }
+          setView('recovery', { recoveryWords: mnemonic, recoveryError: '' });
+        } catch (_) {
+          setView('recovery', { recoveryError: 'كلمة السر مش صح.' });
+        }
+        break;
+      }
+      case 'recovery-copy':
+        await copyText(state.recoveryWords, 'الكلمات اتنسخت ✓');
+        break;
+      case 'recovery-download':
+        downloadText('naqla-recovery.txt', seedFile());
+        toast('الملف اتنزّل', 'ok');
+        break;
       case 'seed-confirm':
         await confirmSignup();
         break;
@@ -899,6 +975,9 @@ document.addEventListener('click', async (ev) => {
         state.keypair = null;
         state.wallet = null;
         state._mnemonic = '';
+        state.recoveryWords = null;
+        state.seedBackedUp = false;
+        state.savedAck = false;
         setView('auth', { tab: 'login' });
         break;
       }
